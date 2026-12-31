@@ -390,7 +390,7 @@ $('tag-say').onclick = () => copy($('tag-say').textContent, '복사했어요. �
 
 // ---------- 배운 요령 ----------
 
-let tipsRev = -1;
+let tipsRev = -1, unpublished = [];
 function showTips(s) {
   tipsRev = s.rev;
   $('tips-count').textContent = `(${s.tips.length}개${s.waiting.length ? `, 확인할 것 ${s.waiting.length}개` : ''})`;
@@ -398,11 +398,22 @@ function showTips(s) {
   $('tips-list').replaceChildren(...s.tips.map(t => el('li', {}, el('span', { textContent: t.text }),
     el('button', { type: 'button', textContent: '빼기', onclick: () => tipAction('/api/tips/remove', { tip: t.id }) }))));
   $('waiting').hidden = !s.waiting.length;
+  unpublished = s.unpublished || [];
+  $('tips-publish').hidden = !unpublished.length;
+  $('tips-publish').textContent = `새 요령 ${unpublished.length}개 공개 저장소에 올리기`;
   $('waiting-list').replaceChildren(...s.waiting.map(t => el('li', {}, el('span', { textContent: t }),
     el('button', { type: 'button', textContent: '쓰기', onclick: () => tipAction('/api/tips/decide', { tip: t, use: true }) }),
     el('button', { type: 'button', textContent: '버리기', onclick: () => tipAction('/api/tips/decide', { tip: t, use: false }) }))));
 }
 const tipAction = attempt(async (url, data) => showTips(await (await call(url, form(data))).json()));
+$('tips-publish').onclick = attempt(async () => {
+  if (!confirm(`누구나 볼 수 있는 저장소에 올라가요. 이 요령을 올릴까요?\n\n${unpublished.map(t => '- ' + t).join('\n')}`)) return;
+  $('tips-publish').disabled = true;
+  try {
+    showTips(await (await call('/api/tips/publish', form({ expected: JSON.stringify(unpublished) }))).json());
+    toast('올렸어요. 다른 사람은 편집기를 켤 때 받아 가요.');
+  } finally { $('tips-publish').disabled = false; }
+});
 $('tips-add').onclick = () => $('tips-file').click();
 $('tips-file').onchange = attempt(async e => {
   const file = e.target.files[0];

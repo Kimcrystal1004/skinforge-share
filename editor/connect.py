@@ -42,7 +42,7 @@ def start():
     else:
         options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "start_new_session": True}
     p = subprocess.Popen([sys.executable, "-m", "editor"], cwd=ROOT, **options)
-    end = time.time() + 40
+    end = time.time() + 90             # 새 버전을 받는 시간까지 기다린다
     while time.time() < end and p.poll() is None:
         if running():
             return

@@ -21,6 +21,36 @@ def _cells(tex, model, parts, layers=("base", "overlay"), faces=FACES, rows=slic
     return mask & (tex[..., 3] > 127)
 
 
+def _wrap(model):
+    """몸통 네 면을 옆으로 이어 펴고 그 아래에 다리를 붙인 24x24 칸의 텍스처 좌표 (레이어, 줄, 칸, [y, x]).
+
+    면이나 레이어가 달라도 실제로 붙어 있는 칸을 이웃으로 볼 수 있다. 오른쪽 끝은 왼쪽 끝과 이어진다.
+    """
+    grid = np.stack(np.mgrid[:64, :64], -1)
+    get = lambda p, l, f: face_view(grid, p, l, f, model)
+    out = []
+    for l in ("base", "overlay"):
+        body = np.hstack([get("body", l, f) for f in ("right", "front", "left", "back")])
+        legs = np.hstack([get(p, l, f) for p, f in (
+            ("right_leg", "right"), ("right_leg", "front"), ("left_leg", "front"),
+            ("left_leg", "left"), ("left_leg", "back"), ("right_leg", "back"))])
+        out.append(np.vstack([body, legs]))
+    return np.stack(out)
+
+
+def _spread(seen, allowed):
+    """_wrap 모양에서 seen 과 맞닿아 이어지는 allowed 칸. 겹친 두 레이어도 맞닿은 것으로 본다."""
+    seen = seen & allowed
+    while True:
+        grow = seen | seen[::-1] | np.roll(seen, 1, 2) | np.roll(seen, -1, 2)
+        grow[:, 1:] |= seen[:, :-1]
+        grow[:, :-1] |= seen[:, 1:]
+        grow &= allowed
+        if (grow == seen).all():
+            return seen
+        seen = grow
+
+
 def _near(tex, palette, limit):
     if not len(palette):
         return np.zeros((64, 64), bool)
@@ -104,6 +134,7 @@ class Parts:
         # 머리와 옷이 같은 색이면 어디까지가 머리인지 알 수 없다
         self.mixed = bool(arms.any() and (arms & hairy).sum() > .5 * arms.sum())
         self.hair = head & hairy
+        self.hairy = hairy & (tex[..., 3] > 127) & (not self.mixed)
         self.long = np.zeros((64, 64), bool) if self.mixed else self._hanging(hairy)
         body = _cells(tex, self.model, PARTS[1:])
         bare = _cells(tex, self.model, PARTS[1:], ["base"]) & flesh & ~self.long
@@ -116,26 +147,65 @@ class Parts:
         self.clothes = body & ~self.flesh & ~self.long
 
     def _hanging(self, hairy):
-        """어깨 위에서 이어져 내려온 머리카락."""
+        """어깨에서 이어져 내려온 머리카락. 앞뒤와 두 레이어를 이어서 보므로 떨어져 그려진 머리끝도 찾는다."""
         out = np.zeros((64, 64), bool)
-        for layer in ("base", "overlay"):
-            for f in SIDES:
-                m = face_view(hairy, "body", layer, f, self.model) & (face_view(self.tex, "body", layer, f, self.model)[..., 3] > 127)
-                seen = np.zeros_like(m)
-                seen[:3] = m[:3]
-                while True:
-                    grow = seen.copy()
-                    grow[1:] |= seen[:-1]
-                    grow[:-1] |= seen[1:]
-                    grow[:, 1:] |= seen[:, :-1]
-                    grow[:, :-1] |= seen[:, 1:]
-                    grow &= m
-                    if (grow == seen).all():
-                        break
-                    seen = grow
-                if seen.sum() >= 4:
-                    face_view(out, "body", layer, f, self.model)[...] = seen
+        at = tuple(np.moveaxis(_wrap(self.model), -1, 0))
+        solid = self.tex[..., 3] > 127
+        m = (hairy & solid)[at]
+        m[0, 12:] = m[1, 18:] = False      # 다리에서는 겉 레이어로 덮인 머리끝만 본다
+        # 머리색과 비슷한 치마나 바지는 다리부터 이어져 있으므로 머리카락에서 뺀다
+        legs = _main(self.tex, _cells(self.tex, self.model, LEGS, rows=slice(0, 6)) & ~_near(self.tex, self.skin_colors, 9), 26)
+        if legs.any():
+            same = (solid & _near(self.tex, np.unique(self.tex[legs][:, :3], axis=0), 9))[at]
+            m &= ~self._rising(same)
+            m[:, 12:] &= ~same[:, 12:]
+        seed = np.zeros_like(m)
+        seed[:, :3] = True
+        seen = _spread(seed, m)
+        if seen.sum() >= 4:
+            out[at] = seen
         return out
+
+    @staticmethod
+    def _rising(same):
+        """_wrap 모양에서 다리부터 몸통으로 이어진 같은 천. 가슴까지 끊기지 않고 올라가는 줄은 윗옷이라 뺀다."""
+        chest = np.zeros_like(same)
+        chest[:, 5] = same[:, 5]
+        for y in range(6, 12):
+            chest[:, y] = chest[:, y - 1] & same[:, y]
+        same = same & ~chest
+        same[:, :6] = False
+        seed = np.zeros_like(same)
+        seed[:, 11:13] = True
+        return _spread(seed, same)
+
+    def lower(self):
+        """몸통까지 올라온 하의 칸과, 그중 머리카락에 가리지 않고 실제로 그려진 칸.
+
+        높이로 자르지 않고, 다리의 하의와 같은 재료이면서 다리부터 이어진 칸만 고른다.
+        """
+        out = np.zeros((64, 64), bool)
+        legs = _main(self.tex, self.clothes & _cells(self.tex, self.model, LEGS, rows=slice(0, 6)), 26)
+        if not legs.any():
+            return out, out
+        drawn = out.copy()
+        at = tuple(np.moveaxis(_wrap(self.model), -1, 0))
+        cloth, hidden = (self.clothes & ~self.hairy)[at], (self.long | self.hairy)[at]
+        m = self._rising((self.clothes & _near(self.tex, np.unique(self.tex[legs][:, :3], axis=0), 9))[at])
+        m[:, 12:] = False
+        # 체크무늬나 단추처럼 위아래 또는 양옆이 하의인 칸도 하의다
+        above, below = np.zeros_like(m), np.zeros_like(m)
+        above[:, 1:], below[:, :-1] = m[:, :-1], m[:, 1:]
+        below[:, 11] = True
+        m |= cloth & (above & below | np.roll(m, 1, 2) & np.roll(m, -1, 2))
+        drawn[at] = m
+        # 머리카락에 가린 칸은 보이는 줄의 허리 높이를 따른다
+        seen = m.any(0)
+        tops = [seen[:, x].argmax() for x in range(24) if seen[:, x].any()]
+        if tops:
+            m[0, int(np.median(tops)):12] |= hidden.any(0)[int(np.median(tops)):12]
+        out[at] = m
+        return out, drawn
 
 
 def recolor(tex, mask, rgb):
@@ -161,25 +231,18 @@ def _copy(dst, src, mask):
     dst[mask] = src[mask]
 
 
-def _strip_hair(tex, parts):
-    """옷 레퍼런스에서 어깨 아래로 내려온 머리카락을 걷어낸다."""
-    for layer in ("overlay", "base"):
+def _erase(tex, mask, model):
+    """몸통과 다리에서 mask 칸을 걷어낸다. 안쪽 레이어는 가까운 다른 칸의 색으로 메운다."""
+    for part in ("body", *LEGS):
         for f in SIDES:
-            m = face_view(parts.long, "body", layer, f, parts.model)
-            v = face_view(tex, "body", layer, f, parts.model)
-            if layer == "overlay":
-                v[m] = 0
-                continue
-            for y, x in zip(*np.where(m)):       # 안쪽에 그려진 머리는 같은 줄의 가까운 옷 색으로 메운다
-                free = np.where(~m[y])[0]
-                if len(free):
-                    v[y, x] = v[y, free[np.abs(free - x).argmin()]]
-                else:
-                    rows = np.where((~m).any(1))[0]
-                    if len(rows):
-                        yy = rows[np.abs(rows - y).argmin()]
-                        free = np.where(~m[yy])[0]
-                        v[y, x] = v[yy, free[np.abs(free - x).argmin()]]
+            m = face_view(mask, part, "overlay", f, model)
+            face_view(tex, part, "overlay", f, model)[m] = 0
+            m = face_view(mask, part, "base", f, model)
+            v = face_view(tex, part, "base", f, model)
+            free = np.argwhere(~m)
+            if len(free):
+                for y, x in np.argwhere(m):      # 같은 줄에서 먼저 찾고, 없으면 가까운 줄에서 찾는다
+                    v[y, x] = v[tuple(free[(np.abs(free[:, 0] - y) * 100 + np.abs(free[:, 1] - x)).argmin()])]
 
 
 def compose(base, outfit=None, hair=None, bottom=None, colors=None):
@@ -189,7 +252,7 @@ def compose(base, outfit=None, hair=None, bottom=None, colors=None):
     outfit, hair = base if outfit is None else outfit, base if hair is None else hair
     top, hd = Parts(outfit), Parts(hair)
     model, tex = top.model, outfit.copy()
-    _strip_hair(tex, top)
+    _erase(tex, top.long, model)
     if outfit is not base:
         guessed = [f for f in SIDES if face_view(top.long, "body", "base", f, model).sum() > 8]
         if guessed:
@@ -202,21 +265,24 @@ def compose(base, outfit=None, hair=None, bottom=None, colors=None):
     lower = _cells(tex, model, LEGS)
     if bottom is not None:
         low = Parts(bottom)
-        legs = _main(bottom, _cells(bottom, low.model, LEGS, rows=slice(0, 6)) & low.clothes, 26)
-        shades = np.unique(bottom[legs][:, :3], axis=0)
-        front = face_view(_near(bottom, shades, 9), "body", "base", "front", low.model)
-        rows = [y for y in range(6, 12) if front[y:].mean() > .6]
-        region = np.zeros((64, 64), bool)
+        mine, (theirs, drawn) = top.lower()[0], low.lower()
+        _erase(tex, mine & ~theirs, model)       # 새 하의가 덮지 않는 자리에 원래 하의가 남지 않게 한다
+        clean = bottom.copy()
+        body = _cells(np.full_like(tex, 255), low.model, ["body"])
+        _erase(clean, body & ~drawn | low.long if drawn.any() else low.long, low.model)    # 가려진 칸은 하의 색으로 메운다
+        # 새 하의 위에는 윗옷 자락만 남기고 원래 벨트나 장식은 걷어낸다
+        hem = _main(tex, top.clothes & _cells(tex, model, ["body", *ARMS]) & ~mine, 26)
+        for f in SIDES:
+            over = face_view(theirs, "body", "base", f, model) & ~face_view(hem, "body", "overlay", f, model)
+            face_view(tex, "body", "overlay", f, model)[over] = 0
+        region = theirs.copy()                   # 몸통에서는 하의인 칸만 가져온다
         for l in ("base", "overlay"):
             for p in LEGS:
                 for f in FACES:
                     face_view(region, p, l, f, model)[...] = True
-            if rows:
-                for f in SIDES:
-                    face_view(region, "body", l, f, model)[rows[0]:] = True
-        tex[region] = bottom[region]
+        tex[region] = clean[region]
         flesh = np.where(region, low.flesh, flesh)
-        clothes = np.where(region, low.clothes, clothes)
+        clothes = np.where(region, low.clothes | low.long, clothes) & (tex[..., 3] > 127)
         lower = region & (tex[..., 3] > 127)
     # 머리와 얼굴은 두 겹 모두 통째로
     head = np.zeros((64, 64), bool)

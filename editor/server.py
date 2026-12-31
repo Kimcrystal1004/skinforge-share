@@ -19,6 +19,11 @@ from . import agent, connector, maker, skin, tips
 from .skin import SkinError
 from .store import Store
 
+try:
+    from . import share               # 공유용 버전에는 없다
+except ImportError:
+    share = None
+
 HERE = Path(__file__).resolve().parent
 ENV = HERE.parent / ".env"
 MAX_UPLOAD = 15 * 1024 * 1024
@@ -157,9 +162,19 @@ def create_app(store=None, client_factory=make_client):
         store.pick({k: v for k, v in store.picks.items() if v != n})
         return references()
 
+    def tips_state():
+        return store.tips.state() | {"unpublished": share.new_tips(store.tips) if share and share.ready() else None}
+
     @app.get("/api/tips")
     def get_tips():
-        return store.tips.state()
+        return tips_state()
+
+    @app.post("/api/tips/publish")
+    def publish_tips(expected: str = Form(...)):
+        if not share or not share.ready():
+            raise SkinError("공개 저장소가 연결돼 있지 않아요.")
+        share.publish(store.tips, expected=json.loads(expected))
+        return tips_state()
 
     @app.get("/api/tips/export")
     def export_tips():
@@ -168,17 +183,17 @@ def create_app(store=None, client_factory=make_client):
 
     @app.post("/api/tips/import")
     async def import_tips(file: UploadFile = File(...)):
-        return {"new": store.tips.receive(await read(file)), **store.tips.state()}
+        return {"new": store.tips.receive(await read(file)), **tips_state()}
 
     @app.post("/api/tips/remove")
     def remove_tip(tip: str = Form(...)):
         store.tips.remove(tip)
-        return store.tips.state()
+        return tips_state()
 
     @app.post("/api/tips/decide")
     def decide_tip(tip: str = Form(...), use: bool = Form(...)):
         store.tips.decide(tip, use)
-        return store.tips.state()
+        return tips_state()
 
     @app.post("/api/picks")
     def set_picks(base: int = Form(0), top: int = Form(0), bottom: int = Form(0), hair: int = Form(0)):
