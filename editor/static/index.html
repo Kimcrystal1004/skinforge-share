@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스킨포지 편집기</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>스킨포지 편집기</h1>
+  <span id="name"></span>
+  <span class="grow"></span>
+  <button id="open" type="button">다른 스킨 열기</button>
+  <a id="save" class="button" hidden>PNG 저장</a>
+</header>
+
+<main id="start">
+  <section id="make">
+    <p class="big">채팅으로 새 스킨 만들기</p>
+    <p>클로드에 원하는 모습을 말하거나 사진을 붙이세요. 만들어지면 이 화면에 바로 열려요.</p>
+    <div id="make-says"></div>
+    <p id="make-link"></p>
+    <details id="gallery">
+      <summary>기본 스킨과 레퍼런스 고르기 <span id="picked"></span></summary>
+      <p>기본 스킨 위에 레퍼런스의 옷과 머리를 덮고, 클로드가 사진이나 설명을 보며 나머지를 그려요. 고르지 않은 부분은 클로드가 골라요.</p>
+      <div class="row">
+        <button data-slot="base" type="button"></button>
+        <button data-slot="top" type="button"></button>
+        <button data-slot="bottom" type="button"></button>
+        <button data-slot="hair" type="button"></button>
+        <span class="grow"></span>
+        <button id="unpick" type="button">고른 것 지우기</button>
+      </div>
+      <div class="row">
+        <button id="add-mine" type="button">내 스킨 추가</button>
+        <label><input id="only-mine" type="checkbox"> 내 스킨만 보기</label>
+      </div>
+      <div id="untagged" hidden>
+        <p id="untagged-text"></p>
+        <button id="tag-say" type="button" title="누르면 복사돼요">스킨포지에 새로 넣은 레퍼런스에 키워드 붙여줘</button>
+      </div>
+      <input id="find" type="search" placeholder="예: 교복, 후드, 치마" aria-label="레퍼런스 찾기">
+      <div id="gallery-list"></div>
+      <p id="gallery-empty" hidden>맞는 레퍼런스가 없어요. 다른 말로 찾아보세요.</p>
+    </details>
+    <details id="tips">
+      <summary>배운 그리기 요령 <span id="tips-count"></span></summary>
+      <p>고쳐 달라고 한 내용에서 클로드가 배운 요령이에요. 다음 스킨을 만들 때 참고해요. 글만 저장하고 스킨 그림은 담지 않아요.</p>
+      <div class="row">
+        <a class="button" href="/api/tips/export" download="skinforge-tips.json">내 요령 내보내기</a>
+        <button id="tips-add" type="button">받은 요령 넣기</button>
+      </div>
+      <div id="waiting" hidden>
+        <p>받은 요령이에요. 읽어 보고 쓸 것만 골라 주세요.</p>
+        <ul id="waiting-list"></ul>
+      </div>
+      <ul id="tips-list"></ul>
+      <p id="tips-empty">아직 배운 요령이 없어요.</p>
+    </details>
+  </section>
+  <div id="drop">
+    <p class="big">가지고 있는 스킨 고치기</p>
+    <p>64x64 PNG 파일을 여기에 놓으세요. 원본 파일은 바뀌지 않아요.</p>
+    <button id="pick" class="primary" type="button">파일 고르기</button>
+  </div>
+  <section id="recent" hidden>
+    <h2>최근에 고친 스킨</h2>
+    <div id="recent-list"></div>
+  </section>
+</main>
+
+<main id="editor" hidden>
+  <section id="versions" aria-label="버전 기록">
+    <h2>버전</h2>
+    <ol id="version-list"></ol>
+  </section>
+
+  <section id="stage" aria-label="3D 미리보기">
+    <canvas id="view" tabindex="0" aria-label="스킨 3D 미리보기. 끌면 돌아가요."></canvas>
+    <p id="stage-note" role="status" hidden></p>
+    <div id="draft" role="status" hidden>
+      <span id="draft-text"></span>
+      <button id="draft-save" class="primary" type="button">저장</button>
+      <button id="draft-discard" type="button">버리기</button>
+    </div>
+    <div class="bar">
+      <button data-angle="launcher" type="button">런처 앞</button>
+      <button data-angle="launcher_back" type="button">런처 뒤</button>
+      <button data-angle="front" type="button">앞</button>
+      <button data-angle="back" type="button">뒤</button>
+      <button data-angle="side" type="button">옆</button>
+      <button data-angle="top" type="button">위</button>
+      <span class="gap"></span>
+      <button id="undo" type="button">되돌리기</button>
+      <button id="compare" type="button" title="누르고 있는 동안 이전 버전을 보여줘요">누르고 이전 보기</button>
+      <span class="gap"></span>
+      <label><input id="overlay" type="checkbox" checked> 겉 레이어</label>
+      <span class="gap"></span>
+      <label>팔 <select id="arm"><option value="slim">얇게</option><option value="wide">넓게</option></select></label>
+    </div>
+  </section>
+
+  <section id="chat" aria-label="말로 고치기">
+    <div id="ways" hidden>
+      <button data-way="claude" type="button">내 클로드로</button>
+      <button data-way="api" type="button">API 키로</button>
+    </div>
+    <div id="claude">
+      <p id="link-state"></p>
+      <div id="link-how">
+        <p>클로드 데스크톱 앱에 한 번만 연결하면, 클로드에서 말하는 대로 이 화면의 스킨이 바뀌어요. API 요금은 들지 않고 내 클로드 사용량을 써요.</p>
+        <ol>
+          <li>클로드 앱에서 <b>설정 → 개발자 → 구성 편집(Edit Config)</b>을 눌러 <code>claude_desktop_config.json</code> 파일을 열어요.</li>
+          <li><b>원래 있던 내용은 지우지 말고</b>, 맨 첫 줄의 <code>{</code> 바로 뒤에 아래 내용을 붙여 넣고 저장해요. <code>mcpServers</code>가 이미 있으면 그 안에 <code>skinforge</code> 부분만 넣어요. 파일이 비어 있으면 마지막 쉼표를 빼고 <code>{</code>와 <code>}</code>로 감싸요.</li>
+          <li>클로드 앱을 완전히 껐다가 다시 켜요.</li>
+        </ol>
+        <pre id="link-config" tabindex="0"></pre>
+        <button id="link-copy" type="button">연결 내용 복사</button>
+      </div>
+      <h2>클로드에 이렇게 말해 보세요</h2>
+      <div id="says" class="hint"></div>
+      <h2>참고 스킨</h2>
+      <p id="refs"></p>
+      <button id="add-ref" type="button">참고 스킨 추가</button>
+    </div>
+    <div id="api" hidden>
+    <div id="log" aria-live="polite"></div>
+    <form id="form">
+      <div id="files"></div>
+      <textarea id="text" rows="3" placeholder="예: 치마를 연한 분홍으로 바꿔줘" aria-label="바꾸고 싶은 점"></textarea>
+      <div class="row">
+        <button id="attach" type="button" title="참고할 스킨이나 사진">파일 붙이기</button>
+        <select id="model" aria-label="모델"></select>
+        <span class="grow"></span>
+        <button id="send" class="primary" type="submit">보내기</button>
+      </div>
+      <p id="cost"></p>
+    </form>
+    </div>
+  </section>
+</main>
+
+<input id="skin-file" type="file" accept="image/png" hidden>
+<input id="mine-file" type="file" accept="image/png" multiple hidden>
+<input id="tips-file" type="file" accept=".json,application/json" hidden>
+<input id="ref-file" type="file" accept="image/*" multiple hidden>
+<div id="toast" role="alert" hidden></div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
