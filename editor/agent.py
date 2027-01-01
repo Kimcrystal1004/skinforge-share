@@ -42,6 +42,20 @@ and back at the same height. Take both arms or both legs together unless one was
 - Shade like the rest of the skin, usually two to four close shades per colour with the light in the middle and darker \
 edges. Avoid hard outlines and single stray cells.
 - Faces are tiny. One cell is a big change there, so move or recolour as few cells as possible.
+- Hair: paint all of it, with its shading, on the base layer of the head. Keep the overlay for a few raised strands: \
+fringe tips, side locks, uneven ends, a tuft or two. Leave at least half of each head face clear there. A head overlay \
+filled all over looks like a thick helmet; do that only for a hat or hood, or when the person asks for it.
+- Hair looks real when it is built from vertical strands one or two cells wide, in three or four close shades, that differ in \
+length, with the tips and the edges between strands a shade darker. Break the outline: leave the top one or two overlay \
+rows and their corners empty and let the lower ends stop at different heights. Avoid one light patch in the middle, a \
+flat bottom edge, and a chequered top.
+- A face that works: a dark lash line of two cells on the fifth row of the head front, then two rows of eye with white \
+on the outside and the iris inside, its upper cell darker; blush on the outer cells of the bottom row; two cells of bare skin \
+between the eyes. No mouth unless it was asked for. Let the fringe end in uneven tips just above the lashes.
+- Clothes: one accent at the neck, kept two to four cells wide, one front line and two buttons are enough. Keep pleats and \
+folds in shades of the garment itself; a pattern colour goes in one or two thin lines, not on every fold.
+- The bottom of the body and the tops of the legs show when the legs swing. They take the colours of the body's lowest row \
+and the legs' top row by themselves when a version is saved, so do not paint them unless the person asks for that.
 - To make a line look thin or pressed in, clear the overlay cells along it and paint the line on the base layer, so the \
 raised cells on both sides stand above it.
 - After editing, look at every side you touched with compare on, and fix what looks off before answering.

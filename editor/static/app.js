@@ -393,6 +393,7 @@ $('tag-say').onclick = () => copy($('tag-say').textContent, '복사했어요. �
 let tipsRev = -1, unpublished = [];
 function showTips(s) {
   tipsRev = s.rev;
+  $('tips').hidden = false;
   $('tips-count').textContent = `(${s.tips.length}개${s.waiting.length ? `, 확인할 것 ${s.waiting.length}개` : ''})`;
   $('tips-empty').hidden = s.tips.length > 0;
   $('tips-list').replaceChildren(...s.tips.map(t => el('li', {}, el('span', { textContent: t.text }),
@@ -452,7 +453,7 @@ async function follow() {
       const live = await (await call('/api/live')).json();
       $('make-link').textContent = live.connected ? '클로드와 연결됐어요.' : '클로드에서 처음 말하면 연결돼요. 연결 방법은 스킨을 하나 열면 오른쪽에 나와요.';
       if (live.library !== library) showLibrary(await (await call('/api/references')).json());
-      if (live.tips !== tipsRev) showTips(await (await call('/api/tips')).json());
+      if (live.tips !== null && live.tips !== tipsRev) showTips(await (await call('/api/tips')).json());
       if (!$('start').hidden) await openShown(live.shown);
     } catch { $('make-link').textContent = '편집기가 꺼져 있어요. run_editor.bat을 다시 켜 주세요.'; }
   }

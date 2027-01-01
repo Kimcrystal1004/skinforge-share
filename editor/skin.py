@@ -77,6 +77,43 @@ def guess_model(tex):
     return "wide" if tex[20:32, 54:56, 3].any() else "slim"
 
 
+HELMET = .7                  # 머리 겉 레이어가 이보다 많이 차면 헬멧처럼 두꺼워 보인다
+
+
+def head_cover(tex):
+    """머리 겉 레이어의 뒤, 옆, 위가 채워진 비율."""
+    return float(np.mean([(face_view(tex, "head", "overlay", f, "slim")[..., 3] > 127).mean()
+                          for f in ("back", "right", "left", "top")]))
+
+
+SEAMS = (("body", "bottom", -1), ("right_leg", "top", 0), ("left_leg", "top", 0))
+
+
+def match_seams(tex, model, before=None):
+    """몸통 밑면은 몸통 맨 아랫줄, 다리 윗면은 다리 맨 윗줄과 같은 색으로 맞춘 새 텍스처.
+
+    걷거나 앉을 때 이음새에 다른 색이 보이지 않게 한다. before 를 주면 그 줄이 바뀐 부위만 맞춘다.
+    """
+    def edge(t, part, face, row):
+        base, over = (face_view(t, part, l, face, model)[row] for l in LAYERS)
+        return np.where(over[:, 3:] > 127, over, base)
+
+    out = tex.copy()
+    for part, face, row in SEAMS:
+        sides = {f: edge(tex, part, f, row) for f in FACES[:4]}
+        if before is not None and all((sides[f] == edge(before, part, f, row)).all() for f in sides):
+            continue
+        w, _, d = size(part, model)
+        new = np.empty((d, w, 4), np.uint8)
+        new[:d // 2], new[d // 2:] = sides["back"][::-1], sides["front"]
+        new[1:-1, 0], new[1:-1, -1] = sides["right"][1:-1], sides["left"][::-1][1:-1]
+        for l in LAYERS:
+            v = face_view(out, part, l, face, model)
+            put = (v[..., 3] > 127) & (new[..., 3] > 127)     # 비어 있는 겉 레이어는 채우지 않는다
+            v[put] = new[put]
+    return out
+
+
 def changed_cells(a, b, model):
     """바뀐 칸 수를 면별로 센다."""
     diff = (a != b).any(-1) & ~((a[..., 3] == 0) & (b[..., 3] == 0))

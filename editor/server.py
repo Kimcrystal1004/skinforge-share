@@ -135,7 +135,7 @@ def create_app(store=None, client_factory=make_client):
     @app.get("/api/live")
     def home_live():
         return {"shown": store.shown, "connected": link.last_call > 0, "library": store.library.rev,
-                "tips": store.tips.rev}
+                "tips": store.tips.rev if share else None}
 
     @app.get("/api/references/{n}.png")
     def reference(n: int):
@@ -162,38 +162,39 @@ def create_app(store=None, client_factory=make_client):
         store.pick({k: v for k, v in store.picks.items() if v != n})
         return references()
 
-    def tips_state():
-        return store.tips.state() | {"unpublished": share.new_tips(store.tips) if share and share.ready() else None}
+    if share:                            # 공유용 버전에서는 클로드만 요령을 쓰고 화면에는 나오지 않는다
+        def tips_state():
+            return store.tips.state() | {"unpublished": share.new_tips(store.tips) if share and share.ready() else None}
 
-    @app.get("/api/tips")
-    def get_tips():
-        return tips_state()
+        @app.get("/api/tips")
+        def get_tips():
+            return tips_state()
 
-    @app.post("/api/tips/publish")
-    def publish_tips(expected: str = Form(...)):
-        if not share or not share.ready():
-            raise SkinError("공개 저장소가 연결돼 있지 않아요.")
-        share.publish(store.tips, expected=json.loads(expected))
-        return tips_state()
+        @app.post("/api/tips/publish")
+        def publish_tips(expected: str = Form(...)):
+            if not share or not share.ready():
+                raise SkinError("공개 저장소가 연결돼 있지 않아요.")
+            share.publish(store.tips, expected=json.loads(expected))
+            return tips_state()
 
-    @app.get("/api/tips/export")
-    def export_tips():
-        return Response(tips.pack([t["text"] for t in store.tips.listed() if t["mine"]]), media_type="application/json",
-                        headers={"Content-Disposition": 'attachment; filename="skinforge-tips.json"', "Cache-Control": "no-store"})
+        @app.get("/api/tips/export")
+        def export_tips():
+            return Response(tips.pack([t["text"] for t in store.tips.listed() if t["mine"]]), media_type="application/json",
+                            headers={"Content-Disposition": 'attachment; filename="skinforge-tips.json"', "Cache-Control": "no-store"})
 
-    @app.post("/api/tips/import")
-    async def import_tips(file: UploadFile = File(...)):
-        return {"new": store.tips.receive(await read(file)), **tips_state()}
+        @app.post("/api/tips/import")
+        async def import_tips(file: UploadFile = File(...)):
+            return {"new": store.tips.receive(await read(file)), **tips_state()}
 
-    @app.post("/api/tips/remove")
-    def remove_tip(tip: str = Form(...)):
-        store.tips.remove(tip)
-        return tips_state()
+        @app.post("/api/tips/remove")
+        def remove_tip(tip: str = Form(...)):
+            store.tips.remove(tip)
+            return tips_state()
 
-    @app.post("/api/tips/decide")
-    def decide_tip(tip: str = Form(...), use: bool = Form(...)):
-        store.tips.decide(tip, use)
-        return tips_state()
+        @app.post("/api/tips/decide")
+        def decide_tip(tip: str = Form(...), use: bool = Form(...)):
+            store.tips.decide(tip, use)
+            return tips_state()
 
     @app.post("/api/picks")
     def set_picks(base: int = Form(0), top: int = Form(0), bottom: int = Form(0), hair: int = Form(0)):

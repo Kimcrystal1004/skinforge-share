@@ -248,7 +248,7 @@ class Library:
                                     f"its number as {slot}, or 0 to draw that part yourself when none fits.")
         get = lambda slot: self.texture(refs[slot]) if refs.get(slot) else None
         tex, model, notes = compose.compose(self.texture(base), get("top"), get("hair"), get("bottom"), rgb)
-        return skin.png(tex), model, notes
+        return skin.png(skin.match_seams(tex, model)), model, notes
 
 
 @functools.lru_cache(1024)

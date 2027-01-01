@@ -64,6 +64,9 @@ class Project:
 
     def add_version(self, tex, label, changed):
         n = max(v["n"] for v in self.meta["versions"]) + 1
+        matched = skin.match_seams(tex, self.meta["model"], self.texture())
+        changed += int((matched != tex).any(-1).sum())
+        tex = matched
         with open(self.folder / f"v{n:03d}.png", "xb") as f:
             f.write(skin.png(tex))
         self.meta["versions"].append({"n": n, "parent": self.current, "label": label[:60],
